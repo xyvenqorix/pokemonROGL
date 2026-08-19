@@ -1,0 +1,263 @@
+{
+ "1-fixed": {
+  "seed": 1,
+  "policy": "fixed",
+  "steps": 20,
+  "final_screen": "gameover-screen",
+  "points": -65,
+  "breakdown": {
+   "winBonus": 0,
+   "enemiesKO": 9,
+   "faints": 11,
+   "mapsCleared": 0,
+   "legendaries": 0,
+   "shinies": 0,
+   "timeBonus": 999
+  },
+  "team": [
+   {
+    "name": "Bulbasaur",
+    "level": 11,
+    "hp": 0,
+    "max_hp": 30
+   },
+   {
+    "name": "Venonat",
+    "level": 10,
+    "hp": 0,
+    "max_hp": 32
+   },
+   {
+    "name": "Geodude",
+    "level": 10,
+    "hp": 0,
+    "max_hp": 28
+   },
+   {
+    "name": "Zubat",
+    "level": 10,
+    "hp": 0,
+    "max_hp": 28
+   },
+   {
+    "name": "Bellsprout",
+    "level": 10,
+    "hp": 0,
+    "max_hp": 30
+   },
+   {
+    "name": "Tangela",
+    "level": 10,
+    "hp": 27,
+    "max_hp": 33
+   }
+  ],
+  "trace": [
+   "trainer-screen|2|el0:BOY",
+   "starter-screen|3|el0:Bulbasaur Lv. 5 GRASS POISON SP.A 11 SPE",
+   "map-screen|2|n1_0:catch",
+   "catch-screen|3|el0:Venonat Lv. 4 BUG POISON ATK 9 SPE 8 HP ",
+   "map-screen|2|n2_0:catch",
+   "catch-screen|3|el0:Geodude Lv. 4 ROCK GROUND ATK 11 SPE 6 H",
+   "map-screen|2|n3_0:catch",
+   "catch-screen|3|el0:Shiny Zubat Lv. 4 POISON FLYING ATK 8 SP",
+   "catch-screen|3|el0:Bellsprout Lv. 4 GRASS POISON ATK 11 SPE",
+   "map-screen|2|n5_0:item",
+   "item-screen|3|el0:Choice Scarf +50% Speed",
+   "item-equip-modal|7|el0:EQUIP — Bulbasaur Lv5 — empty — EQUIP",
+   "map-screen|2|n1_0:catch",
+   "catch-screen|3|el0:Tangela Lv. 8 GRASS SP.A 21 SPE 14 HP 28",
+   "map-screen|2|n2_0:item",
+   "item-screen|3|el0:Rare Candy Gives a Pokémon +3 levels USA",
+   "map-screen|2|n3_0:item",
+   "item-screen|3|el0:Choice Band +40% physical damage, -20% D",
+   "item-equip-modal|8|el0:SWAP — Bulbasaur Lv9 Choice Scarf SWAP",
+   "map-screen|2|n5_0:battle"
+  ]
+ },
+ "2-fixed": {
+  "seed": 2,
+  "policy": "fixed",
+  "steps": 35,
+  "final_screen": "gameover-screen",
+  "points": 5,
+  "breakdown": {
+   "winBonus": 0,
+   "enemiesKO": 25,
+   "faints": 12,
+   "mapsCleared": 0,
+   "legendaries": 0,
+   "shinies": 0,
+   "timeBonus": 999
+  },
+  "team": [
+   {
+    "name": "Porygon",
+    "level": 26,
+    "hp": 0,
+    "max_hp": 69
+   },
+   {
+    "name": "Venonat",
+    "level": 29,
+    "hp": 0,
+    "max_hp": 73
+   },
+   {
+    "name": "Cubone",
+    "level": 24,
+    "hp": 0,
+    "max_hp": 58
+   },
+   {
+    "name": "Porygon",
+    "level": 22,
+    "hp": 0,
+    "max_hp": 60
+   },
+   {
+    "name": "Haunter",
+    "level": 23,
+    "hp": 0,
+    "max_hp": 53
+   },
+   {
+    "name": "Ivysaur",
+    "level": 27,
+    "hp": 47,
+    "max_hp": 69
+   }
+  ],
+  "trace": [
+   "trainer-screen|2|el0:BOY",
+   "starter-screen|3|el0:Bulbasaur Lv. 5 GRASS POISON SP.A 11 SPE",
+   "map-screen|2|n1_0:catch",
+   "catch-screen|3|el0:Venonat Lv. 4 BUG POISON ATK 9 SPE 8 HP ",
+   "map-screen|2|n2_0:battle",
+   "map-screen|2|n3_0:item",
+   "item-screen|3|el0:Expert Belt +100% damage on super effect",
+   "item-equip-modal|4|el0:EQUIP — Bulbasaur Lv6 — empty — EQUIP",
+   "item-screen|3|el0:TM Upgrades a Pokémon's move tier by 1 U",
+   "map-screen|2|n5_0:trainer",
+   "map-screen|2|n1_0:catch",
+   "catch-screen|3|el0:Cubone Lv. 8 GROUND ATK 13 SPE 10 HP 26 ",
+   "map-screen|2|n2_0:trainer",
+   "map-screen|2|n3_0:item",
+   "item-screen|3|el0:Moon Stone Force evolves a Pokémon regar",
+   "map-screen|2|n5_0:question",
+   "map-screen|2|n1_0:catch",
+   "catch-screen|3|el0:Porygon Lv. 14 NORMAL SP.A 28 SPE 16 HP ",
+   "map-screen|2|n2_0:catch",
+   "catch-screen|3|el0:Haunter Lv. 15 GHOST POISON SP.A 39 SPE ",
+   "map-screen|2|n3_0:question",
+   "item-screen|3|el0:Silk Scarf +40% Normal move damage; atte",
+   "item-equip-modal|7|el0:SWAP — Ivysaur Lv20 Expert Belt SWAP",
+   "item-screen|3|el0:Choice Specs +30% special damage",
+   "item-equip-modal|7|el0:SWAP — Ivysaur Lv20 Silk Scarf SWAP",
+   "map-screen|2|n5_0:trade",
+   "catch-screen|3|el0:Ivysaur Lv. 21 GRASS POISON SP.A 38 SPE ",
+   "map-screen|2|n1_0:catch",
+   "catch-screen|3|el0:Gyarados Lv. 21 WATER FLYING ATK 57 SPE ",
+   "swap-screen|6|el0:Ivysaur Lv. 24 GRASS POISON SP.A 43 SPE ",
+   "map-screen|2|n2_0:trainer",
+   "map-screen|2|n3_0:catch",
+   "catch-screen|3|el0:Porygon Lv. 24 NORMAL SP.A 45 SPE 24 HP ",
+   "swap-screen|6|el0:Gyarados Lv. 23 WATER FLYING ATK 62 SPE ",
+   "map-screen|2|n5_0:trainer"
+  ]
+ },
+ "3-cycling": {
+  "seed": 3,
+  "policy": "cycling",
+  "steps": 14,
+  "final_screen": "gameover-screen",
+  "points": -20,
+  "breakdown": {
+   "winBonus": 0,
+   "enemiesKO": 2,
+   "faints": 3,
+   "mapsCleared": 0,
+   "legendaries": 0,
+   "shinies": 0,
+   "timeBonus": 1000
+  },
+  "team": [
+   {
+    "name": "Charmander",
+    "level": 7,
+    "hp": 11,
+    "max_hp": 22
+   },
+   {
+    "name": "Drowzee",
+    "level": 6,
+    "hp": 23,
+    "max_hp": 23
+   },
+   {
+    "name": "Pidgey",
+    "level": 4,
+    "hp": 17,
+    "max_hp": 17
+   }
+  ],
+  "trace": [
+   "trainer-screen|2|el0:BOY",
+   "starter-screen|3|el1:Charmander Lv. 5 FIRE SP.A 11 SPE 11 HP ",
+   "map-screen|2|n1_0:catch",
+   "catch-screen|3|el0:Drowzee Lv. 4 PSYCHIC ATK 8 SPE 8 HP 18 ",
+   "map-screen|2|n2_0:trainer",
+   "map-screen|2|n3_1:item",
+   "item-screen|3|el0:Charcoal +40% Fire move damage; attempts",
+   "item-equip-modal|4|el3:CANCEL",
+   "item-screen|3|el2:Choice Band +40% physical damage, -20% D",
+   "item-equip-modal|4|el1:EQUIP — Drowzee Lv6 — empty — EQUIP",
+   "map-screen|2|n4_0:catch",
+   "catch-screen|3|el2:Pidgey Lv. 4 NORMAL FLYING ATK 8 SPE 9 H",
+   "map-screen|2|n5_0:move_tutor",
+   "item-equip-modal|4|el1:ZEN HEADBUTT — Drowzee Lv6 • Confusion ("
+  ]
+ },
+ "7-cycling": {
+  "seed": 7,
+  "policy": "cycling",
+  "steps": 10,
+  "final_screen": "gameover-screen",
+  "points": -10,
+  "breakdown": {
+   "winBonus": 0,
+   "enemiesKO": 2,
+   "faints": 2,
+   "mapsCleared": 0,
+   "legendaries": 0,
+   "shinies": 0,
+   "timeBonus": 1000
+  },
+  "team": [
+   {
+    "name": "Charmander",
+    "level": 6,
+    "hp": 0,
+    "max_hp": 20
+   },
+   {
+    "name": "Drowzee",
+    "level": 6,
+    "hp": 20,
+    "max_hp": 23
+   }
+  ],
+  "trace": [
+   "trainer-screen|2|el0:BOY",
+   "starter-screen|3|el1:Charmander Lv. 5 FIRE SP.A 11 SPE 11 HP ",
+   "map-screen|2|n1_0:catch",
+   "catch-screen|3|el0:Drowzee Lv. 4 PSYCHIC ATK 8 SPE 8 HP 18 ",
+   "map-screen|2|n2_0:battle",
+   "map-screen|2|n3_1:battle",
+   "map-screen|2|n4_0:item",
+   "item-screen|3|el1:Rocky Helmet Attacker takes 12% of their",
+   "item-equip-modal|4|el0:EQUIP — Charmander Lv6 — empty — EQUIP",
+   "map-screen|2|n5_1:trainer"
+  ]
+ }
+}

@@ -1,0 +1,655 @@
+"""Fast tests: no browser, no network, no game copy needed."""
+
+from __future__ import annotations
+
+import pathlib
+
+import pytest
+
+from pokelike.assets.mirror import _valid_content
+from pokelike.bot import available, create
+from pokelike.bot.base import Bot
+from pokelike.core import render
+from pokelike.stats import format_summary, record, recent, summary
+
+# --------------------------------------------------------------- mirror
+
+
+SPA_SHELL = b"<!DOCTYPE html><html>"
+
+
+@pytest.mark.parametrize(
+    "data,suffix,expected",
+    [
+        (b"\x89PNG\r\n\x1a\n", ".png", True),
+        (SPA_SHELL, ".png", False),           # the case that once filled the mirror with junk
+        (b"\xff\xd8\xff\xe0", ".jpg", True),
+        (b"ID3\x04", ".mp3", True),
+        (SPA_SHELL, ".mp3", False),
+        (b"", ".png", False),
+        (b"body { }", ".css", True),
+    ],
+)
+def test_recognises_valid_files(data, suffix, expected):
+    assert _valid_content(data, suffix) is expected
+
+
+# ------------------------------------------------------------------ bot
+
+
+def test_every_bot_on_disk_defines_exactly_one_bot():
+    """Each folder under `bots/` must load and define one Bot subclass.
+
+    A bot is loaded from a directory rather than imported from a registry, so
+    nothing checks it until something tries to play it. This is that check: a
+    folder that will not load is a bot nobody can run, including its author.
+
+    It stops at the CLASS on purpose. Building one is allowed to need things a
+    test does not have — the LLM bot refuses to construct without credentials,
+    which is deliberate and right.
+    """
+    from pokelike.bot.catalogue import BOTS, available as on_disk, load_class
+
+    names = on_disk()
+    assert names, "bots/ has no bots in it"
+    for name in names:
+        cls = load_class(BOTS / name / "bot.py")
+        assert issubclass(cls, Bot), f"{name} does not inherit from Bot"
+
+
+def test_the_baseline_is_always_available():
+    """`random` must build with no bots/ folder at all: `compare()` defaults to it."""
+    assert "random" in available()
+    assert isinstance(create("random", seed=1), Bot)
+
+
+def test_the_sarsa_bot_freezes_exactly_the_features_it_was_trained_on():
+    """The copy in `bots/sarsa-v2/bot.py` must stay identical to the training code.
+
+    Weights are a plain list of numbers: index 43 only means `mon_new_type`
+    because `feature_names()` says so. Insert one feature on the training side
+    and every index after it silently points somewhere else, so the same file of
+    weights becomes a different policy — including policies already on the
+    leaderboard.
+
+    If this fails, the fix is to bump `FEATURES_VERSION` and retrain, never to
+    quietly paste the new names across.
+    """
+    from experiments.sarsa.features import feature_names as trained_on
+
+    from pokelike.bot.catalogue import load_class
+
+    frozen = load_class(pathlib.Path("bots/sarsa-v2/bot.py")).__module__
+    import sys
+
+    assert sys.modules[frozen].feature_names() == trained_on()
+
+
+# Every branch of `features()`, as states rather than as names: a map node with
+# its crosses and its lookahead, both Pokemon cards, the item screen, the two
+# screens that list the team and mean opposite things, and a tutor offer. Built
+# by hand because this has to stay a fast test — no browser, no game copy.
+def _pin_states():
+    def mon(uid, name, level, hp, max_hp, types, atk, item=None, move=None):
+        return {
+            "uid": uid, "species_id": uid, "name": name, "level": level,
+            "hp": hp, "max_hp": max_hp, "types": types,
+            "base_stats": {"hp": 45, "atk": atk, "def": 49, "speed": 45,
+                           "special": 65, "spdef": 65},
+            "move_tier": 0, "item": item, "item_id": item, "item_desc": None,
+            "move": move or {"name": "Tackle", "power": 40, "type": types[0],
+                             "special": False},
+            "mega_stone": None, "shiny": False,
+        }
+
+    def board(current):
+        return {
+            "nodes": [
+                {"id": "n0_0", "kind": "start", "layer": 0, "col": 0},
+                {"id": "n1_0", "kind": "catch", "layer": 1, "col": 0},
+                {"id": "n1_1", "kind": "trainer", "layer": 1, "col": 1},
+                {"id": "n2_0", "kind": "pokecenter", "layer": 2, "col": 0},
+                {"id": "n2_1", "kind": "boss", "layer": 2, "col": 1},
+            ],
+            "edges": [["n0_0", "n1_0"], ["n0_0", "n1_1"],
+                      ["n1_0", "n2_0"], ["n1_1", "n2_1"]],
+            "current": current,
+        }
+
+    base = {
+        "screen": "map-screen",
+        "run": {"map": 2, "badges": 1, "anyone_fainted": True},
+        "team": [mon(1, "Bulbasaur", 7, 10, 23, ["Grass", "Poison"], 49, "leftovers"),
+                 mon(2, "Charmander", 9, 22, 22, ["Fire"], 62, None,
+                     {"name": "Ember", "power": 40, "type": "Fire", "special": True}),
+                 mon(3, "Psyduck", 5, 0, 18, ["Water"], 52)],
+        "bag_items": [{"id": "potion", "name": "Potion"}],
+        "offered_moves": {"0": {"name": "Energy Ball", "power": 90,
+                                "type": "Grass", "special": True}},
+        "type_items": {"Fire": "charcoal", "Water": "mystic_water",
+                       "Grass": "miracle_seed", "Normal": "silk_scarf"},
+        "map": board("n0_0"), "can_reorder": True, "steps": 5,
+        "actions": [{"kind": "node", "id": "n1_0", "node": "catch", "layer": 1, "col": 0},
+                    {"kind": "node", "id": "n1_1", "node": "trainer", "layer": 1, "col": 1}],
+    }
+
+    def buttons(screen, labels):
+        return [{"kind": "element", "idx": i, "label": text, "layer": screen}
+                for i, text in enumerate(labels)]
+
+    screens = {
+        "catch-screen": ["Psyduck Lv. 4 WATER SP.A 10 SPE 9 HP 18 DEF 8 50 PWR",
+                         "Onix Lv. 6 ROCK GROUND ATK 45 HP 35 DEF 60 40 PWR", "SKIP"],
+        "starter-screen": ["Bulbasaur Lv. 5 GRASS POISON HP 19 ATK 12 DEF 12 40 PWR",
+                           "Charmander Lv. 5 FIRE HP 18 ATK 13 DEF 10 40 PWR ★",
+                           "Squirtle Lv. 5 WATER HP 20 ATK 11 DEF 14 40 PWR"],
+        "item-screen": ["Charcoal +40% Fire damage", "Moon Stone evolves",
+                        "Leftovers heals", "Choice Band +50% ATK", "Keep in bag"],
+        "item-equip-modal": ["Bulbasaur", "Charmander", "Psyduck", "Cancel"],
+        "swap-screen": ["Bulbasaur", "Charmander", "Psyduck"],
+        "move-tutor-screen": ["→ ENERGY BALL : Bulbasaur Lv7", "SKIP"],
+        "trainer-screen": ["FIGHT"],
+    }
+
+    out = [base, {**base, "map": board("n1_1")}]
+    out += [{**base, "screen": s, "actions": buttons(s, labels)}
+            for s, labels in screens.items()]
+    # A team of one and nothing decided yet: every `or []` fallback at once.
+    out.append({"screen": "map-screen", "run": {}, "team": [],
+                "actions": base["actions"], "map": board("n0_0"),
+                "can_reorder": False})
+    return out
+
+
+@pytest.mark.parametrize("frozen_bot", ["bots/sarsa-v2/bot.py",
+                                        "experiments/drrn/bot.py"])
+def test_a_frozen_feature_copy_computes_the_same_vector(frozen_bot):
+    """The copies must agree on the NUMBERS, not only on the names.
+
+    The test above compares `feature_names()`, which catches an inserted or
+    reordered feature and misses a changed one: rescale `mon_power` by 100 on one
+    side and both lists still match while every weight that reads it means
+    something else.
+
+    It matters most for `experiments/drrn/`, where the two halves of one
+    experiment sit on opposite sides of the copy — `collect.py` and `train.py`
+    import the training features, `bot.py` carries the frozen ones — so a drift
+    fits one feature map and benchmarks another. Both sides keep 100 features and
+    nothing raises: the only symptom is a benchmark number that means nothing.
+    """
+    import sys
+
+    from experiments.sarsa.features import groups as trained_on
+
+    from pokelike.bot.catalogue import load_class
+
+    frozen = sys.modules[load_class(pathlib.Path(frozen_bot)).__module__]
+    assert frozen.feature_names() == trained_on.feature_names()
+
+    compared = 0
+    for state in _pin_states():
+        options = trained_on.reorder_options(state)
+        assert options == frozen.reorder_options(state), "the reorder options differ"
+        for action in [*state["actions"], *options]:
+            assert frozen.features(state, action) == trained_on.features(state, action), (
+                f"{frozen_bot} computes a different vector on "
+                f"{state.get('screen')} for {action}"
+            )
+            compared += 1
+    assert compared > 40, "the sweep stopped covering the branches it was built for"
+
+
+def test_new_bot_writes_something_that_loads(tmp_path):
+    """Both templates, because they break differently.
+
+    The LLM one is full of JSON — tool schemas are literal braces — and the
+    scaffold used `str.format`, so adding a commented-out tool example to the
+    template made `new-bot` die with a KeyError about a JSON key. A template is
+    only text until someone runs it.
+    """
+    from pokelike.bot.catalogue import load_class
+    from pokelike.bot.llm import LLMBot
+    from pokelike.scaffold import new_bot
+
+    plain = load_class(new_bot("probe-plain", tmp_path) / "bot.py")
+    assert plain(seed=0).choose({"actions": [{}, {}], "team": []}) in (0, 1)
+
+    llm = load_class(new_bot("probe-llm", tmp_path, llm=True) / "bot.py")
+    assert issubclass(llm, LLMBot) and llm.PROMPT
+    assert "play" in [t["function"]["name"] for t in llm.tools(llm)]
+
+
+def test_every_bot_can_actually_be_recorded(tmp_path, monkeypatch):
+    """The last five seconds of a benchmark, exercised without the fifty runs.
+
+    `artifacts()` and `record_result` only run after a COMPLETE benchmark, so
+    nothing reached them for minutes at a time and three separate breakages sat
+    there unseen: a relative import in a recovered bot, an artifact copied onto
+    itself now that a bot's folder IS its archive rather than being copied into
+    one, and a NameError in the line that lists what was written.
+
+    Recording into tmp_path rather than bots/, so running the tests never files
+    a result.
+    """
+    import shutil
+
+    from pokelike.bot.catalogue import BOTS, available as on_disk, load_class
+    from pokelike.leaderboard import fingerprint, load_results, record_result
+
+    for var, val in (("FW_ENDPOINT", "https://x.invalid"),
+                     ("FW_TOKEN", "t"), ("MODEL_ID", "m")):
+        monkeypatch.setenv(var, val)
+
+    fake = {"summary": {"runs": 50, "badges_mean": 1.0}, "seeds": [1], "runs": []}
+    for name in on_disk():
+        shutil.copytree(BOTS / name, tmp_path / name,
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        bot = load_class(tmp_path / name / "bot.py")()
+        # The call that was never made: a bot may declare artifacts, and a
+        # relative import inside artifacts() survives every other check.
+        assert isinstance(bot.artifacts(), list), f"{name}.artifacts() is not a list"
+        d = record_result(name, fake, bot, tmp_path)
+        assert (d / "result.json").is_file(), f"{name} recorded nothing"
+
+    rows = {r["bot"]: r for r in load_results(tmp_path)}
+    assert len(rows) == len(on_disk())
+    for name, r in rows.items():
+        assert not r["stale"], f"{name} is stale the moment it is written"
+        assert not r["unverified"], f"{name} was written without a fingerprint"
+        assert r["fingerprint"] == fingerprint(tmp_path / name)
+
+
+def test_a_bot_is_measured_where_it_lives(tmp_path):
+    """`--bot <path>` loads the bot from any folder — an experiment's, usually.
+
+    The point is that measuring a candidate never requires moving it, and above
+    all never requires wearing another bot's name: you benchmark the folder you
+    are working in, and only a bot brought into bots/ the standard way is ever
+    recorded.
+    """
+    from pokelike.bot import create
+
+    (tmp_path / "bot.py").write_text(
+        "from pokelike.bot.base import Bot\n"
+        "class MineBot(Bot):\n"
+        "    name = 'mine'\n"
+        "    def choose(self, state): return 1\n",
+        encoding="utf-8",
+    )
+    bot = create(str(tmp_path))
+    assert bot.choose({"actions": [{}, {}]}) == 1
+    assert create(str(tmp_path / "bot.py")).name == "mine"
+    with pytest.raises(KeyError):
+        create(str(tmp_path / "empty"))
+
+
+def test_a_trained_net_and_the_bot_that_plays_it_agree():
+    """The shipped forward pass must match the one that produced the weights.
+
+    A net is fitted with numpy and played by a bot written in plain Python, so
+    that a submission needs no numeric dependency. Two implementations of the
+    same arithmetic is exactly the kind of split that drifts without saying so:
+    the bot would keep playing, just a different policy from the one measured.
+
+    Skipped where numpy is absent — it belongs to the experiments group, not to
+    the package.
+    """
+    numpy = pytest.importorskip("numpy")
+
+    from experiments.drrn.agent import QNet, densify
+
+    from pokelike.bot.catalogue import load_class
+
+    net = QNet(24, (8, 8), seed=3)
+    weights = pathlib.Path("experiments/drrn/artifacts/weights.json")
+    if not weights.is_file():
+        pytest.skip("no trained net on disk")
+    net = QNet.load(weights)
+    bot = load_class(pathlib.Path("experiments/drrn/bot.py"))(seed=0)
+
+    rng = numpy.random.default_rng(0)
+    worst = 0.0
+    for _ in range(50):
+        k = int(rng.integers(1, 12))
+        idx = rng.choice(net.n_in, size=k, replace=False)
+        sparse = {int(i): float(v) for i, v in zip(idx, rng.normal(0, 1, k))}
+        a = float(net.forward(densify(sparse, net.n_in)[None, :])[0])
+        worst = max(worst, abs(a - bot.q(sparse)))
+    assert worst < 1e-9, f"numpy and the bot disagree by {worst:.2e}"
+
+
+def test_the_two_sarsas_are_two_different_policies():
+    """v1 and v2 exist side by side to be compared, so they must differ.
+
+    The failure this catches is copying a folder to make a variant and forgetting
+    to change the weights: two rows on the leaderboard, one policy, and a
+    difference in their scores that is pure noise being read as progress.
+    """
+    import json
+
+    v1, v2 = (json.loads(pathlib.Path(f"bots/sarsa-{v}/artifacts/weights.json")
+                         .read_text(encoding="utf-8")) for v in ("v1", "v2"))
+    assert v1["encoding_version"] != v2["encoding_version"]
+    assert len(v1["weights"]) != len(v2["weights"])
+
+
+def test_every_llm_bot_uses_the_shared_harness_and_differs_from_the_others(monkeypatch):
+    """Same loop, and no two bots identical in every dimension.
+
+    A benchmark of models compares models only if the harness is held still, so
+    an LLM bot that reimplements the loop is measuring something else. Sharing a
+    PROMPT is fine and sometimes the point: `llm-raw` is `llm-survivor` word for
+    word with a different state view, which is what makes the pair a single
+    variable. What must not repeat is the whole configuration — two bots alike
+    in prompt, view and tools are one bot under two names, and the difference
+    between their rows would be pure noise read as a finding.
+    """
+    from pokelike.bot.catalogue import BOTS, available as on_disk, load_class
+    from pokelike.bot.llm import HARNESS, LLMBot
+
+    for var, val in (("FW_ENDPOINT", "https://x.invalid"),
+                     ("FW_TOKEN", "t"), ("MODEL_ID", "m")):
+        monkeypatch.setenv(var, val)
+
+    seen = {}
+    for name in [n for n in on_disk() if n.startswith("llm-")]:
+        cls = load_class(BOTS / name / "bot.py")
+        assert issubclass(cls, LLMBot), f"{name} does not build on the shared harness"
+        assert cls.HARNESS == HARNESS, f"{name} pins an old harness version"
+        assert cls.PROMPT, f"{name} has no prompt"
+        bot = cls()
+        shape = (cls.PROMPT, bot.view_name(), tuple(bot.tool_names()), cls.MODEL)
+        assert shape not in seen, f"{name} is identical to {seen.get(shape)}"
+        seen[shape] = name
+    assert len(seen) >= 2, "there is nothing to compare"
+
+
+def test_an_llm_bot_refuses_to_build_without_credentials(monkeypatch):
+    """Never a silent default: a bot that cannot reach a model must say so.
+
+    Falling back here would play a whole run on the backup heuristic and file it
+    as an LLM result — a leaderboard row no model ever played.
+    """
+    from pokelike.bot.llm import LLMBot, LLMConfigError
+
+    class Probe(LLMBot):
+        PROMPT = "x"
+
+    for var in ("FW_ENDPOINT", "FW_TOKEN", "MODEL_ID"):
+        monkeypatch.delenv(var, raising=False)
+    with pytest.raises(LLMConfigError) as e:
+        Probe()
+    assert "FW_ENDPOINT" in str(e.value)
+
+    monkeypatch.setenv("FW_ENDPOINT", "https://example.invalid")
+    monkeypatch.setenv("FW_TOKEN", "t")
+    with pytest.raises(LLMConfigError) as e:
+        Probe()
+    assert "MODEL_ID" in str(e.value)
+
+
+def test_a_bot_may_add_its_own_tools_but_not_remove_play(monkeypatch):
+    """Tools are overridable, because a prompt is not the only thing worth trying.
+
+    `play` is the exception, checked once at construction rather than discovered
+    fifty runs in: it is how a turn ends, so without it every turn exhausts its
+    rounds and falls back — a whole benchmark of our backup heuristic, filed
+    under the model's name, with nothing that looks wrong until you read
+    `fallback_rate`.
+    """
+    from pokelike.bot.llm import LLMBot, LLMConfigError
+
+    for var, val in (("FW_ENDPOINT", "https://x.invalid"),
+                     ("FW_TOKEN", "t"), ("MODEL_ID", "m")):
+        monkeypatch.setenv(var, val)
+
+    class Extra(LLMBot):
+        PROMPT = "x"
+        EXTRA_TOOLS = [{"type": "function",
+                        "function": {"name": "bag", "parameters": {}}}]
+
+        def run_tool(self, name, args, state):
+            return "a potion" if name == "bag" else super().run_tool(name, args, state)
+
+    bot = Extra()
+    assert "bag" in bot.tool_names() and "play" in bot.tool_names()
+    assert bot.run_tool("bag", {}, {}) == "a potion"
+    assert "empty team" in bot.run_tool("team_details", {}, {"team": []})
+    # An invented tool is answered, not raised: the model should be told and
+    # allowed to carry on, not have the turn thrown away and played by fallback.
+    assert "unknown tool" in bot.run_tool("invented", {}, {})
+    # And the difference is recorded, so the row is not read as comparable.
+    assert bot.notes()["stock_tools"] is False
+
+    class NoPlay(LLMBot):
+        PROMPT = "x"
+
+        def tools(self):
+            return []
+
+    with pytest.raises(LLMConfigError) as e:
+        NoPlay()
+    assert "play" in str(e.value)
+
+
+def test_the_state_view_is_the_bots_to_choose_and_cannot_break_the_plumbing(monkeypatch):
+    """What the model reads each turn is a knob, and replacing it is safe.
+
+    The old hook mixed the view with the journal and the "pick an index" line,
+    so a bot that replaced it wholesale silently lost its memory and stopped
+    telling the model how many options there were — and kept running, just
+    worse, for reasons nothing reported.
+    """
+    from pokelike.bot.llm import LLMBot, LLMConfigError
+
+    for var, val in (("FW_ENDPOINT", "https://x.invalid"),
+                     ("FW_TOKEN", "t"), ("MODEL_ID", "m")):
+        monkeypatch.setenv(var, val)
+
+    state = {"screen": "map-screen", "steps": 3, "team": [], "bag": ["Potion"],
+             "actions": [{"kind": "node", "id": "n1_0", "node": "catch"},
+                         {"kind": "node", "id": "n1_1", "node": "battle"}]}
+
+    class Probe(LLMBot):
+        PROMPT = "x"
+
+    seen = {spec: Probe(view=spec).view(state)
+            for spec in ("screen", "json", "both")}
+    assert "Potion" in seen["json"], "the raw dict must carry the whole state"
+    assert len(seen["both"]) > len(seen["screen"]), "both is the view plus the dict"
+    assert Probe(view=["bag"]).view(state) == '{"bag":["Potion"]}'
+    # A key absent on this screen is skipped, not an error: `map` is gone during
+    # a battle, and a view that raises there would end the run.
+    assert Probe(view=["bag", "map"]).view(state) == '{"bag":["Potion"]}'
+
+    assert Probe(view="json").view_name() == "json"
+    assert Probe(view=["bag"]).view_name() == "keys:bag"
+    with pytest.raises(LLMConfigError):
+        Probe(view="nonsense").view(state)
+
+    class Custom(LLMBot):
+        PROMPT = "x"
+
+        def view(self, state):
+            return "ONLY MINE"
+
+    bot = Custom()
+    bot.journal = ["step 1: [0] went to the trainer"]
+    whole = bot._situation(state)
+    assert "ONLY MINE" in whole
+    assert "YOUR RECENT MOVES" in whole, "replacing the view cost the bot its memory"
+    assert "Pick an index between 0 and 1" in whole, "the model was not told the range"
+    assert bot.view_name() == "custom", "a custom view must be recorded as one"
+
+
+def test_a_name_matching_two_bots_is_an_error_not_a_guess():
+    """`--bot sarsa` with sarsa-v1 and sarsa-v2 on disk must refuse to choose.
+
+    Variants of one idea share a name, so picking one silently produces a result
+    that looks entirely plausible and is about the wrong bot.
+    """
+    from pokelike.bot import resolve
+
+    assert resolve("sarsa-v1") == "sarsa-v1"
+    assert resolve("rand") == "random", "a unique prefix should still work"
+    with pytest.raises(KeyError) as e:
+        resolve("sarsa")
+    assert "sarsa-v1" in e.value.args[0] and "sarsa-v2" in e.value.args[0]
+
+
+def test_unknown_bot_gives_a_useful_error():
+    with pytest.raises(KeyError) as e:
+        create("nonexistent")
+    assert "random" in e.value.args[0]
+
+
+def test_random_bot_is_reproducible():
+    state = {"actions": [{}] * 5, "steps": 0}
+    a = create("random", seed=7)
+    b = create("random", seed=7)
+    a.on_start(7)
+    b.on_start(7)
+    assert [a.choose(state) for _ in range(20)] == [b.choose(state) for _ in range(20)]
+
+
+def test_random_bot_stays_in_range():
+    state = {"actions": [{}] * 3, "steps": 0}
+    b = create("random", seed=1)
+    b.on_start(1)
+    assert all(0 <= b.choose(state) < 3 for _ in range(50))
+
+
+def test_abstract_bot_cannot_be_instantiated():
+    with pytest.raises(TypeError):
+        Bot()
+
+
+# --------------------------------------------------------------- render
+
+
+SAMPLE_STATE = {
+    "screen": "map-screen",
+    "steps": 4,
+    "run": {"map": 0, "badges": 1},
+    "team": [
+        {"name": "Bulbasaur", "level": 5, "hp": 19, "max_hp": 19,
+         "types": ["Grass", "Poison"], "item": None, "shiny": True},
+        {"name": "Charmander", "level": 7, "hp": 0, "max_hp": 22,
+         "types": ["Fire"], "item": "Life Orb", "shiny": False},
+    ],
+    "bag": ["Potion"],
+    "map": {
+        "nodes": [
+            {"id": "n0_0", "kind": "start", "layer": 0, "col": 0,
+             "accessible": False, "visited": True, "revealed": True},
+            {"id": "n1_0", "kind": "catch", "layer": 1, "col": 0,
+             "accessible": True, "visited": False, "revealed": True},
+            {"id": "n1_1", "kind": "battle", "layer": 1, "col": 1,
+             "accessible": True, "visited": False, "revealed": True},
+            {"id": "n9_9", "kind": "boss", "layer": 9, "col": 0,
+             "accessible": False, "visited": False, "revealed": False},
+        ],
+        "edges": [["n0_0", "n1_0"], ["n0_0", "n1_1"]],
+        "current": "n0_0",
+    },
+    "actions": [
+        {"kind": "node", "id": "n1_0", "node": "catch", "layer": 1, "col": 0},
+        {"kind": "node", "id": "n1_1", "node": "battle", "layer": 1, "col": 1},
+    ],
+    "done": False,
+}
+
+
+def test_map_marks_position_and_legal_moves():
+    text = render.map_view(SAMPLE_STATE["map"])
+    assert "[@]" in text, "the current position is not marked"
+    assert "<o>" in text and "<x>" in text, "legal moves are not marked"
+    assert "B" not in text, "an unrevealed node must not show up"
+
+
+def test_team_shows_hp_and_shiny():
+    text = render.team_view(SAMPLE_STATE["team"])
+    assert "Bulbasaur" in text and "19/19" in text
+    assert "Life Orb" in text
+    assert "*" in text, "the shiny is not marked"
+
+
+def test_actions_are_numbered_from_zero():
+    text = render.actions_view(SAMPLE_STATE["actions"])
+    assert "[0]" in text and "[1]" in text
+
+
+def test_screen_survives_an_empty_state():
+    """A caller should never get an exception just for rendering early state."""
+    assert render.screen({"actions": []})
+
+
+def test_screen_contains_the_pieces():
+    text = render.screen(SAMPLE_STATE)
+    for piece in ("Bulbasaur", "n1_0", "[@]"):
+        assert piece in text
+
+
+# ----------------------------------------------------------------- stats
+
+
+FINAL_STATE = {"screen": "gameover-screen", "run": {"badges": 2}, "team": []}
+ALIVE_STATE = {"run": {"badges": 2}, "team": [{"name": "Pikachu", "level": 12,
+                                               "hp": 3, "max_hp": 30}]}
+SCORE = {
+    "points": 1005,
+    "points_no_time": 25,
+    "breakdown": {"enemiesKO": 9, "faints": 4, "mapsCleared": 1,
+                  "winBonus": 0, "legendaries": 0, "shinies": 0, "timeBonus": 980},
+    "stats": {"catches": 3, "totalDamageDealt": 220, "highestLevel": 12},
+}
+
+
+def test_record_then_read_back(temp_db):
+    idx = record(bot="probe", seed=1, state=FINAL_STATE, score=SCORE,
+                 steps=17, alive=ALIVE_STATE, path=temp_db)
+    assert idx > 0
+    rows = recent(5, path=temp_db)
+    assert len(rows) == 1
+    assert rows[0]["bot"] == "probe"
+    assert rows[0]["points"] == 25, "it must store the score without the time bonus"
+
+
+def test_the_team_comes_from_the_alive_state(temp_db):
+    """The regression that started this: at game over the final state is empty."""
+    import json
+    import sqlite3
+
+    record(bot="probe", seed=1, state=FINAL_STATE, score=SCORE,
+           steps=17, alive=ALIVE_STATE, path=temp_db)
+
+    conn = sqlite3.connect(temp_db)
+    (team,) = conn.execute("SELECT team FROM runs").fetchone()
+    assert json.loads(team)[0]["name"] == "Pikachu"
+
+
+def test_summary_aggregates_per_bot(temp_db):
+    for seed in (1, 2, 3):
+        record(bot="alpha", seed=seed, state=FINAL_STATE, score=SCORE,
+               steps=10, alive=ALIVE_STATE, path=temp_db)
+    record(bot="beta", seed=1, state=FINAL_STATE, score=SCORE,
+           steps=10, alive=ALIVE_STATE, path=temp_db)
+
+    rows = {r["bot"]: r for r in summary(path=temp_db)}
+    assert rows["alpha"]["runs"] == 3
+    assert rows["beta"]["runs"] == 1
+    assert rows["alpha"]["badges_best"] == 2
+    assert rows["alpha"]["score_avg"] == 25
+
+
+def test_empty_summary_does_not_blow_up(temp_db):
+    assert "no runs" in format_summary(summary(path=temp_db))
+
+
+def test_explain_describes_the_columns(temp_db):
+    record(bot="alpha", seed=1, state=FINAL_STATE, score=SCORE,
+           steps=10, alive=ALIVE_STATE, path=temp_db)
+    rows = summary(path=temp_db)
+    short = format_summary(rows)
+    long = format_summary(rows, explain=True)
+    assert len(long) > len(short)
